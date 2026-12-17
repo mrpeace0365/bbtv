@@ -51,16 +51,20 @@
   /* Masaüstü: sayfa kaymaz, sadece kanal listesi kendi içinde kayar */
   body{height:100vh;height:100dvh;overflow:hidden}
   main{flex:1;display:grid;grid-template-columns:1fr 300px;grid-template-rows:minmax(0,1fr);gap:16px;padding:16px 20px;min-height:0;overflow:hidden}
-  main > section{min-height:0;overflow:auto}
+  /* Oynatıcı mevcut yüksekliğe sığar; görüntü kesilmez (gerekirse kenarlarda siyah boşluk) */
+  main > section{min-height:0;overflow:hidden;display:grid;grid-template-rows:minmax(0,1fr) auto}
+  main > section .player-wrap{width:100%;max-height:100%;min-height:0;align-self:start;justify-self:center}
   aside{min-height:0}
   /* Mobil/dar ekran: liste alta iner, oynatıcı üstte yapışık kalır */
   @media (max-width:850px){
     body{height:auto;overflow:auto}
     main{grid-template-columns:1fr;grid-template-rows:auto;overflow:visible}
-    main > section{position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:10px;overflow:visible}
+    main > section{position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:10px;overflow:visible;display:block}
+    main > section .player-wrap{max-height:62vh;max-height:62dvh}
   }
   .player-wrap{background:#000;border-radius:12px;overflow:hidden;position:relative;aspect-ratio:16/9;border:1px solid var(--border)}
-  video{width:100%;height:100%;display:block;background:#000}
+  video{width:100%;height:100%;display:block;background:#000;object-fit:contain}
+  .player-wrap:fullscreen{aspect-ratio:auto;border-radius:0;border:0;width:100%;height:100%;max-height:none}
   #yt{position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:#000}
   .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;background:rgba(0,0,0,.55);text-align:center;padding:20px}
   .overlay.hidden{display:none}
@@ -91,6 +95,20 @@
   .filters .search{margin:0;flex:1;min-width:0}
   .filters select{padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font:inherit;max-width:130px}
   .count{font-size:12px;color:var(--muted);margin:2px 14px 0}
+  .mode-tabs{display:flex;gap:6px;margin:10px 12px 0}
+  .mode-tabs button{flex:1;padding:8px;font-weight:600}
+  .mode-tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .num.radio{background:linear-gradient(135deg,#8e44ad,#5b2c83)}
+  #radioView{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;
+    background:radial-gradient(circle at 30% 20%,#3a1f4f 0,#14101c 55%,#0b0a10 100%);text-align:center;padding:20px}
+  #radioView .r-icon{font-size:64px;filter:drop-shadow(0 6px 18px rgba(229,57,53,.4))}
+  #radioView .r-name{font-size:clamp(22px,4vw,38px);font-weight:800}
+  #radioView .r-group{color:#c9b8dc;font-size:14px}
+  .eq{display:flex;gap:6px;align-items:flex-end;height:46px}
+  .eq span{width:8px;border-radius:3px;background:linear-gradient(#ff6f60,#e53935);animation:eq 1s ease-in-out infinite}
+  .eq span:nth-child(2){animation-delay:-.2s}.eq span:nth-child(3){animation-delay:-.5s}.eq span:nth-child(4){animation-delay:-.7s}.eq span:nth-child(5){animation-delay:-.35s}.eq span:nth-child(6){animation-delay:-.85s}
+  @keyframes eq{0%,100%{height:8px}50%{height:46px}}
+  #radioView.paused .eq span{animation-play-state:paused}
   .del{margin-left:auto;padding:2px 8px;font-size:12px;opacity:.6}
   .del:hover{opacity:1}
   dialog{margin:auto;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text);padding:20px;width:min(420px,92vw)}
@@ -114,6 +132,7 @@
     <div class="player-wrap" id="playerWrap">
       <video id="video" playsinline></video>
       <iframe id="yt" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      <div id="radioView"><div class="r-icon">📻</div><div class="r-name" id="rName"></div><div class="r-group" id="rGroup"></div><div class="eq"><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
       <div class="badge" id="badge" style="display:none"><span class="live-dot"></span>CANLI</div>
       <div class="overlay" id="overlay">
         <div style="font-size:42px">📺</div>
@@ -136,7 +155,8 @@
   </section>
 
   <aside>
-    <h3>Kanallar <button id="addBtn">+ Ekle</button></h3>
+    <h3><span id="listTitle">Kanallar</span> <button id="addBtn">+ Ekle</button></h3>
+    <div class="mode-tabs"><button id="tabTv" class="on">📺 TV</button><button id="tabRadio">📻 Radyo</button></div>
     <div class="filters"><input class="search" id="search" placeholder="Kanal ara..."><select id="cityFilter"><option value="">Tümü</option></select></div>
     <div class="count" id="count"></div>
     <ul id="list"></ul>
@@ -147,9 +167,11 @@
 
 <dialog id="dlg">
   <h3>Yeni Kanal Ekle</h3>
+  <label>Tür</label>
+  <select id="fType" style="width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font:inherit"><option value="tv">📺 TV kanalı</option><option value="radio">📻 Radyo</option></select>
   <label>Kanal adı</label>
   <input id="fName" placeholder="Örn: Kanal 15">
-  <label>Şehir</label>
+  <label>Şehir / grup</label>
   <input id="fSub" placeholder="Örn: Burdur">
   <label>Yayın adresi (.m3u8 ya da YouTube canlı yayın linki)</label>
   <input id="fUrl" placeholder="https://.../playlist.m3u8">
@@ -271,6 +293,90 @@ const DEFAULT_CHANNELS = [
   { id:"obbtv", name:"OBB TV", city:"Ordu", url:"https://api-tv33.yayin.com.tr/ordubeltv/video.m3u8", fixed:true }
 ];
 
+// ---- Radyolar ----
+const RADIO_GROUPS = ["Radyo · TRT", "Radyo · Isparta", "Radyo · Bursa", "Radyo · Pop & Hit", "Radyo · Türkü & Arabesk", "Radyo · Nostalji & Klasik", "Radyo · Dans & Elektronik", "Radyo · Haber & Spor", "Radyo · Dini", "Radyo · Çocuk"];
+const DEFAULT_RADIOS = [
+  { id:"r_ispromantiksesisparta", name:"Romantik Ses Isparta", city:"Radyo · Isparta", url:"https://radyo.romantikses.com/romantiksesispart/stream", radio:true, fixed:true },
+  { id:"r_ispevrenselfm966", name:"Evrensel FM 96.6", city:"Radyo · Isparta", url:"https://evrenselfm.ozelip.com.tr/9996/stream", radio:true, fixed:true },
+  { id:"r_ispradyonet", name:"Radyo Net", city:"Radyo · Isparta", url:"https://sslyayin.netyayin.net:8068/stream", radio:true, fixed:true },
+  { id:"r_burradyo16", name:"Radyo 16", city:"Radyo · Bursa", url:"https://radyo.yayin.com.tr:6038/", radio:true, fixed:true },
+  { id:"r_burbursafm", name:"Bursa FM", city:"Radyo · Bursa", url:"https://radyo.yayin.com.tr:1055/", radio:true, fixed:true },
+  { id:"r_burradyogunes948", name:"Radyo Güneş 94.8", city:"Radyo · Bursa", url:"https://stream.turkiyeradyolari.com:9390/stream", radio:true, fixed:true },
+  { id:"r_burradyonida", name:"Radyo Nida", city:"Radyo · Bursa", url:"https://anadolu.liderhost.com.tr/8106/stream", radio:true, fixed:true },
+  { id:"r_burmkradyo", name:"MK Radyo", city:"Radyo · Bursa", url:"https://live.sinirsizhost.com.tr/8028/stream", radio:true, fixed:true },
+  { id:"r_burradyomaksat", name:"Radyo Maksat", city:"Radyo · Bursa", url:"https://live.sinirsizhost.com.tr/8038/stream", radio:true, fixed:true },
+  { id:"r_burkaradenizimfm1019", name:"Karadenizim FM 101.9", city:"Radyo · Bursa", url:"https://karadenizimfm.kesintisizyayin.com/9990/stream", radio:true, fixed:true },
+  { id:"r_trtfm", name:"TRT FM", city:"Radyo · TRT", url:"https://trt.radyotvonline.net/trtfm", radio:true, fixed:true },
+  { id:"r_trtradyo1", name:"TRT Radyo 1", city:"Radyo · TRT", url:"https://rd-trtradyo1.medya.trt.com.tr/master_128.m3u8", radio:true, fixed:true },
+  { id:"r_trtradyohaber", name:"TRT Radyo Haber", city:"Radyo · TRT", url:"https://radio-trtradyohaber.live.trt.com.tr/master.m3u8", radio:true, fixed:true },
+  { id:"r_trtturku", name:"TRT Türkü", city:"Radyo · TRT", url:"https://rd-trtturku.medya.trt.com.tr/master_128.m3u8", radio:true, fixed:true },
+  { id:"r_trtnagme", name:"TRT Nağme", city:"Radyo · TRT", url:"https://rd-trtnagme.medya.trt.com.tr/master.m3u8", radio:true, fixed:true },
+  { id:"r_trtmemleketimfm", name:"TRT Memleketim FM", city:"Radyo · TRT", url:"https://radio-trtmemleketimfm.medya.trt.com.tr/master.m3u8", radio:true, fixed:true },
+  { id:"r_trtturksanatradyosu", name:"TRT Türk Sanat Radyosu", city:"Radyo · TRT", url:"https://radio-trttsr.medya.trt.com.tr/master.m3u8", radio:true, fixed:true },
+  { id:"r_trtantalya", name:"TRT Antalya", city:"Radyo · TRT", url:"https://radio-trtantalya.medya.trt.com.tr/master.m3u8", radio:true, fixed:true },
+  { id:"r_trtcukurova", name:"TRT Çukurova", city:"Radyo · TRT", url:"https://radio-trtcukurova.medya.trt.com.tr/master.m3u8", radio:true, fixed:true },
+  { id:"r_trterzurum", name:"TRT Erzurum", city:"Radyo · TRT", url:"https://radio-trterzurum.medya.trt.com.tr/master.m3u8", radio:true, fixed:true },
+  { id:"r_trttrabzon", name:"TRT Trabzon", city:"Radyo · TRT", url:"https://radio-trttrabzon.medya.trt.com.tr/master.m3u8", radio:true, fixed:true },
+  { id:"r_trtdiyarbakir", name:"TRT Diyarbakır", city:"Radyo · TRT", url:"https://radio-trtgap.medya.trt.com.tr/master.m3u8", radio:true, fixed:true },
+  { id:"r_trtradyokurd", name:"TRT Radyo Kurdî", city:"Radyo · TRT", url:"https://radio-trtradyo6.medya.trt.com.tr/master.m3u8", radio:true, fixed:true },
+  { id:"r_powerturk", name:"Power Türk", city:"Radyo · Pop & Hit", url:"https://live.powerapp.com.tr/powerturk/abr/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_powerpop", name:"Power Pop", city:"Radyo · Pop & Hit", url:"https://listen.powerapp.com.tr/powerpop/128/chunks.m3u8", radio:true, fixed:true },
+  { id:"r_powerturkakustik", name:"Power Türk Akustik", city:"Radyo · Pop & Hit", url:"https://listen.powerapp.com.tr/powerturkakustik/abr/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_powerlove", name:"Power Love", city:"Radyo · Pop & Hit", url:"https://listen.powerapp.com.tr/powerlove/abr/powerlove/128/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_radyofenomen", name:"Radyo Fenomen", city:"Radyo · Pop & Hit", url:"https://live.radyofenomen.com/fenomen/128/icecast.audio", radio:true, fixed:true },
+  { id:"r_fenomenturk", name:"Fenomen Türk", city:"Radyo · Pop & Hit", url:"https://live.radyofenomen.com/fenomenturk/abr/fenomenturk/256/chunks.m3u8", radio:true, fixed:true },
+  { id:"r_fenomenpop", name:"Fenomen Pop", city:"Radyo · Pop & Hit", url:"https://live.radyofenomen.com/fenomenpop/abr/fenomenpop/128/chunks.m3u8", radio:true, fixed:true },
+  { id:"r_fenomenakustik", name:"Fenomen Akustik", city:"Radyo · Pop & Hit", url:"https://live.radyofenomen.com/fenomenakustik/abr/fenomenakustik/128/chunks.m3u8", radio:true, fixed:true },
+  { id:"r_kralfm", name:"Kral FM", city:"Radyo · Pop & Hit", url:"https://dygedge2.radyotvonline.net/kralfm/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_kralpop", name:"Kral Pop", city:"Radyo · Pop & Hit", url:"https://ssldyg.radyotvonline.com/smil/smil:kralpop.smil/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_superfm", name:"Süper FM", city:"Radyo · Pop & Hit", url:"https://playerservices.streamtheworld.com/api/livestream-redirect/SUPER2_SC", radio:true, fixed:true },
+  { id:"r_metrofm", name:"Metro FM", city:"Radyo · Pop & Hit", url:"https://playerservices.streamtheworld.com/api/livestream-redirect/METRO_FM_SC", radio:true, fixed:true },
+  { id:"r_joyturk", name:"Joy Türk", city:"Radyo · Pop & Hit", url:"https://playerservices.streamtheworld.com/api/livestream-redirect/JOY_TURK_SC", radio:true, fixed:true },
+  { id:"r_bestfm", name:"Best FM", city:"Radyo · Pop & Hit", url:"https://ssldyg.radyotvonline.com/best/bestfm.stream/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_kissturk", name:"Kiss Türk", city:"Radyo · Pop & Hit", url:"https://kiss.radyotvonline.net/kissturk", radio:true, fixed:true },
+  { id:"r_radyovoyage", name:"Radyo Voyage", city:"Radyo · Pop & Hit", url:"https://ssldyg.radyotvonline.com/pozitif/smil:voyage.smil/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_radyo35izmir", name:"Radyo 35 (İzmir)", city:"Radyo · Pop & Hit", url:"https://yayin.turkhosted.com/6012/stream", radio:true, fixed:true },
+  { id:"r_radyosiran", name:"Radyo Şiran", city:"Radyo · Türkü & Arabesk", url:"https://live.radyositesihazir.com/8078/stream", radio:true, fixed:true },
+  { id:"r_damarturkfm", name:"Damar Türk FM", city:"Radyo · Türkü & Arabesk", url:"https://live.radyositesihazir.com:10997/stream", radio:true, fixed:true },
+  { id:"r_babaradyo", name:"Baba Radyo", city:"Radyo · Türkü & Arabesk", url:"https://babaradyo.turkhosted.com/best/babaradyo.stream/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_turkuradyo", name:"Türkü Radyo", city:"Radyo · Türkü & Arabesk", url:"https://yayin.turkhosted.com/4591/stream", radio:true, fixed:true },
+  { id:"r_karadenizfm", name:"Karadeniz FM", city:"Radyo · Türkü & Arabesk", url:"https://moondigitaledge.radyotvonline.net/karadenizfm/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_egehavalari", name:"Ege Havaları", city:"Radyo · Türkü & Arabesk", url:"https://moondigitalmaster.radyotvonline.net/egehavalari/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_arabeskfm", name:"Arabesk FM", city:"Radyo · Türkü & Arabesk", url:"https://yayin.radyoarabesk.com.tr:8000/stream", radio:true, fixed:true },
+  { id:"r_turkuvazanadolu", name:"Turkuvaz Anadolu", city:"Radyo · Türkü & Arabesk", url:"https://trkvz-radyolar.ercdn.net/turkuvazanadolu/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_radyoturkuvaz", name:"Radyo Turkuvaz", city:"Radyo · Nostalji & Klasik", url:"https://trkvz-radyolar.ercdn.net/radyoturkuvaz/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_turkuvazmusiki", name:"Turkuvaz Musiki", city:"Radyo · Nostalji & Klasik", url:"https://trkvz-radyolar.ercdn.net/turkuvazmusiki/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_altinsarkilar", name:"Altın Şarkılar", city:"Radyo · Nostalji & Klasik", url:"https://moondigitalmaster.radyotvonline.net/altinsarkilar/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_efsane4lu", name:"Efsane 4'lü", city:"Radyo · Nostalji & Klasik", url:"https://moondigitalmaster.radyotvonline.net/efsane4lu/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_retroturk", name:"Retro Türk", city:"Radyo · Nostalji & Klasik", url:"https://playerservices.streamtheworld.com/api/livestream-redirect/RETROTURK_SC", radio:true, fixed:true },
+  { id:"r_kalpfm", name:"Kalp FM", city:"Radyo · Nostalji & Klasik", url:"https://yayin.kalpfm.com:8080/", radio:true, fixed:true },
+  { id:"r_alemfm", name:"Alem FM", city:"Radyo · Nostalji & Klasik", url:"https://turkmedya.radyotvonline.net/alemfmaac", radio:true, fixed:true },
+  { id:"r_homeklasik", name:"Home Klasik", city:"Radyo · Nostalji & Klasik", url:"https://ssl4.radyotvonline.com/radyohome/klasikhome.stream_aac/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_classicland", name:"Classicland", city:"Radyo · Nostalji & Klasik", url:"https://moondigitaledge.radyotvonline.net/classicland/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_powerdance", name:"Power Dance", city:"Radyo · Dans & Elektronik", url:"https://listen.powerapp.com.tr/powerdance/abr/powerdance/128/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_powerturkdans", name:"Power Türk Dans", city:"Radyo · Dans & Elektronik", url:"https://listen.powerapp.com.tr/powerturkdans/abr/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_fenomendans", name:"Fenomen Dans", city:"Radyo · Dans & Elektronik", url:"https://live.radyofenomen.com/fenomendans/abr/fenomendans/128/chunks.m3u8", radio:true, fixed:true },
+  { id:"r_fenomenclubbin", name:"Fenomen Clubbin", city:"Radyo · Dans & Elektronik", url:"https://live.radyofenomen.com/fenomenclubbin/128/icecast.audio", radio:true, fixed:true },
+  { id:"r_houseland", name:"Houseland", city:"Radyo · Dans & Elektronik", url:"https://moondigitaledge.radyotvonline.net/houseland/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_discoland", name:"Discoland", city:"Radyo · Dans & Elektronik", url:"https://moondigitaledge.radyotvonline.net/discoland/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_powerrbhiphop", name:"Power R&B Hip Hop", city:"Radyo · Dans & Elektronik", url:"https://listen.powerapp.com.tr/powerrbhiphop/abr/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_tgrtfm", name:"TGRT FM", city:"Radyo · Haber & Spor", url:"https://icecasttgrt.ihlasdigitalassets.com/tgrtfm", radio:true, fixed:true },
+  { id:"r_ahaberradyo", name:"A Haber Radyo", city:"Radyo · Haber & Spor", url:"https://trkvz-radyolar.ercdn.net/ahaberradyo/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_bloomberghtradyo", name:"Bloomberg HT Radyo", city:"Radyo · Haber & Spor", url:"https://ciner-live.ercdn.net/bloombergradyo/bloombergradyo_1.m3u8", radio:true, fixed:true },
+  { id:"r_apararadyo", name:"A Para Radyo", city:"Radyo · Haber & Spor", url:"https://trkvz-radyolar.ercdn.net/apararadyo/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_radyospor", name:"Radyo Spor", city:"Radyo · Haber & Spor", url:"https://moondigitaledge.radyotvonline.net/radyospor/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_radyogol", name:"Radyo Gol", city:"Radyo · Haber & Spor", url:"https://edge1.radyotvonline.net/shoutcast/play/radyogol", radio:true, fixed:true },
+  { id:"r_ligradyo", name:"Lig Radyo", city:"Radyo · Haber & Spor", url:"https://turkmedya.radyotvonline.com/turkmedya/ligradyo.stream/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_asporradyo", name:"A Spor Radyo", city:"Radyo · Haber & Spor", url:"https://trkvz-radyolar.ercdn.net/asporradyo/chunklist.m3u8", radio:true, fixed:true },
+  { id:"r_diyanetradyo", name:"Diyanet Radyo", city:"Radyo · Dini", url:"https://eustr73.mediatriple.net/videoonlylive/mtikoimxnztxlive/broadcast_5e3c1171d7d2a.smil/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_diyanetkuranradyo", name:"Diyanet Kur'an Radyo", city:"Radyo · Dini", url:"https://eustr73.mediatriple.net/videoonlylive/mtikoimxnztxlive/broadcast_5e3c14192aa92.smil/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_akrafm", name:"Akra FM", city:"Radyo · Dini", url:"https://d3r5bwwuab2v60.cloudfront.net/akracanli2/_definst_/livestream_aac/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_lalegulfm", name:"Lalegül FM", city:"Radyo · Dini", url:"https://icecast.netmedya.net/lalegulfm", radio:true, fixed:true },
+  { id:"r_vavradyo", name:"Vav Radyo", city:"Radyo · Dini", url:"https://trkvz-radyolar.ercdn.net/radyovav/playlist.m3u8", radio:true, fixed:true },
+  { id:"r_babyland", name:"Babyland", city:"Radyo · Çocuk", url:"https://moondigitaledge.radyotvonline.net/babyland/playlist.m3u8", radio:true, fixed:true }
+];
+
+
 const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
@@ -279,6 +385,7 @@ const store = {
 let custom = store.get("tv_custom", []);
 let channels = [];
 let current = -1;
+let mode = store.get("tv_mode", "tv") === "radio" ? "radio" : "tv";
 let hls = null;
 
 const $ = id => document.getElementById(id);
@@ -288,28 +395,45 @@ const NATIONAL_GROUPS = ["Ulusal","Haber","Spor","Çocuk","Müzik","Belgesel & K
 const cityOf = c => c.city || c.sub || "Diğer";
 const subOf = c => cityOf(c) + (c.custom ? " · Eklenen" : "");
 function rebuild(){
-  const all = [...DEFAULT_CHANNELS, ...custom.map(c => ({...c, custom:true}))];
-  const rank = c => { const i = NATIONAL_GROUPS.indexOf(cityOf(c)); return i < 0 ? 99 : i; };
+  const all = [...DEFAULT_CHANNELS, ...DEFAULT_RADIOS, ...custom.map(c => ({...c, custom:true}))];
+  const rank = c => { let i = NATIONAL_GROUPS.indexOf(cityOf(c)); if(i >= 0) return i; i = RADIO_GROUPS.indexOf(cityOf(c)); return i < 0 ? 99 : 20 + i; };
   // Ulusal gruplar kendi sırasında (listedeki sırayla), yerel kanallar şehre göre alfabetik
   all.sort((a,b) => rank(a) - rank(b) || (rank(a) < 99 ? 0 : cityOf(a).localeCompare(cityOf(b),"tr") || a.name.localeCompare(b.name,"tr")));
   channels = all;
+  buildFilter();
+  render();
+}
+const isMode = c => !!c.radio === (mode === "radio");
+function buildFilter(){
   const sel = $("cityFilter"), cur = sel.value;
-  const cities = [...new Set(channels.map(cityOf))];
+  const cities = [...new Set(channels.filter(isMode).map(cityOf))];
   const opt = c => `<option>${c.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</option>`;
   const nat = cities.filter(c => NATIONAL_GROUPS.includes(c)), loc = cities.filter(c => !NATIONAL_GROUPS.includes(c));
-  sel.innerHTML = '<option value="">Tümü</option>'
-    + `<optgroup label="Ulusal">${nat.map(opt).join("")}</optgroup>`
-    + `<optgroup label="Yerel (şehirler)">${loc.map(opt).join("")}</optgroup>`;
+  sel.innerHTML = '<option value="">Tümü</option>' + (mode === "radio"
+    ? cities.map(opt).join("")
+    : `<optgroup label="Ulusal">${nat.map(opt).join("")}</optgroup>`
+    + `<optgroup label="Yerel (şehirler)">${loc.map(opt).join("")}</optgroup>`);
   sel.value = cities.includes(cur) ? cur : "";
-  render();
+}
+function setMode(m){
+  mode = m; store.set("tv_mode", m);
+  $("tabTv").classList.toggle("on", m === "tv");
+  $("tabRadio").classList.toggle("on", m === "radio");
+  $("listTitle").textContent = m === "radio" ? "Radyolar" : "Kanallar";
+  $("search").placeholder = m === "radio" ? "Radyo ara..." : "Kanal ara...";
+  $("search").value = "";
+  buildFilter(); render();
+  list.scrollTop = 0;
 }
 
 function render(){
   const q = $("search").value.trim().toLocaleLowerCase("tr");
   const cf = $("cityFilter").value;
   list.innerHTML = "";
-  let lastCity = null, shown = 0;
+  let lastCity = null, shown = 0, num = 0, total = 0;
   channels.forEach((c, i) => {
+    if(!isMode(c)) return;
+    num++; total++;
     if(cf && cityOf(c) !== cf) return;
     if(q && !(c.name + " " + cityOf(c)).toLocaleLowerCase("tr").includes(q)) return;
     if(cityOf(c) !== lastCity){
@@ -320,7 +444,7 @@ function render(){
     shown++;
     const li = document.createElement("li");
     if(i === current) li.className = "active";
-    li.innerHTML = `<div class="num">${i+1}</div>
+    li.innerHTML = `<div class="num${c.radio ? " radio" : ""}">${num}</div>
       <div><div class="ch-name"></div><div class="ch-sub"></div></div>`;
     li.querySelector(".ch-name").textContent = c.name;
     li.querySelector(".ch-sub").textContent = subOf(c);
@@ -335,7 +459,7 @@ function render(){
     li.onclick = () => play(i);
     list.appendChild(li);
   });
-  $("count").textContent = shown + " / " + channels.length + " kanal";
+  $("count").textContent = shown + " / " + total + (mode === "radio" ? " radyo" : " kanal");
   list.querySelector("li.active")?.scrollIntoView({block:"nearest"});
 }
 
@@ -384,7 +508,18 @@ function playYt(c){
   $("nowMeta").textContent = subOf(c) + " · YouTube · Yayında";
 }
 
+function radioView(c){
+  const rv = $("radioView");
+  if(c && c.radio){
+    $("rName").textContent = c.name; $("rGroup").textContent = cityOf(c).replace("Radyo · ","");
+    rv.style.display = "flex"; rv.classList.remove("paused");
+  } else rv.style.display = "none";
+}
+video.addEventListener("pause", () => $("radioView").classList.add("paused"));
+video.addEventListener("play", () => $("radioView").classList.remove("paused"));
+
 function stop(){
+  radioView(null);
   ytOff();
   if(hls){ hls.destroy(); hls = null; }
   video.removeAttribute("src"); video.load();
@@ -411,11 +546,17 @@ function play(i){
   showOverlay("<div>Yayına bağlanılıyor...</div>", true);
   $("badge").style.display = "none";
 
+  radioView(c);
   if(c.yt){ playYt(c); return; }
   ytOff();
   if(hls){ hls.destroy(); hls = null; }
 
-  if(window.Hls && Hls.isSupported()){
+  const isHls = /\.m3u8(\?|$)/i.test(c.url);
+  if(!isHls){
+    // Doğrudan ses akışı (MP3/AAC/Icecast/Shoutcast)
+    video.src = c.url;
+    video.play().catch(()=>{ showOverlay('<button class="primary" onclick="video.play();">▶ Oynat</button>'); });
+  } else if(window.Hls && Hls.isSupported()){
     hls = new Hls({ liveSyncDurationCount:3, manifestLoadingMaxRetry:3, levelLoadingMaxRetry:3 });
     hls.loadSource(c.url);
     hls.attachMedia(video);
@@ -469,8 +610,13 @@ $("playerWrap").ondblclick = toggleFs;
 
 document.addEventListener("keydown", e => {
   if(e.target.tagName === "INPUT" || $("dlg").open) return;
-  if(e.key === "ArrowDown"){ e.preventDefault(); play((current + 1) % channels.length); }
-  else if(e.key === "ArrowUp"){ e.preventDefault(); play((current - 1 + channels.length) % channels.length); }
+  if(e.key === "ArrowDown" || e.key === "ArrowUp"){
+    e.preventDefault();
+    const idx = channels.map((c,i) => i).filter(i => isMode(channels[i]));
+    if(!idx.length) return;
+    const pos = idx.indexOf(current), step = e.key === "ArrowDown" ? 1 : -1;
+    play(idx[pos < 0 ? 0 : (pos + step + idx.length) % idx.length]);
+  }
   else if(e.key.toLowerCase() === "f") toggleFs();
   else if(e.key.toLowerCase() === "m") $("muteBtn").click();
   else if(e.key === " "){ e.preventDefault(); $("playBtn").click(); }
@@ -478,14 +624,18 @@ document.addEventListener("keydown", e => {
 
 // ---------- Kanal ekleme ----------
 const dlg = $("dlg");
-$("addBtn").onclick = () => { $("fName").value = $("fSub").value = $("fUrl").value = ""; dlg.showModal(); };
+$("addBtn").onclick = () => { $("fType").value = mode; $("fName").value = $("fSub").value = $("fUrl").value = ""; dlg.showModal(); };
 $("dlgCancel").onclick = () => dlg.close();
 $("dlgSave").onclick = () => {
   const name = $("fName").value.trim(), url = $("fUrl").value.trim(), city = $("fSub").value.trim() || "Diğer";
   if(!name || !/^https?:\/\//i.test(url)){ alert("Kanal adı ve geçerli bir yayın adresi girin."); return; }
   const ytId = parseYt(url);
   const id = "c" + Date.now();
-  custom.push(ytId ? { id, name, city, yt: ytId } : { id, name, city, url });
+  const radio = $("fType").value === "radio";
+  const item = ytId ? { id, name, city, yt: ytId } : { id, name, city, url };
+  if(radio) item.radio = true;
+  custom.push(item);
+  if(radio !== (mode === "radio")) setMode(radio ? "radio" : "tv");
   store.set("tv_custom", custom);
   dlg.close();
   rebuild();
@@ -493,6 +643,8 @@ $("dlgSave").onclick = () => {
 };
 $("search").oninput = render;
 $("cityFilter").onchange = render;
+$("tabTv").onclick = () => setMode("tv");
+$("tabRadio").onclick = () => setMode("radio");
 
 // ---------- Tema & saat ----------
 function setTheme(t){
@@ -512,7 +664,8 @@ if(sv){ video.volume = sv.v; video.muted = sv.m; $("vol").value = sv.v; updateVo
 rebuild();
 const lastId = store.get("tv_last", null);
 const startIdx = channels.findIndex(c => c.id === lastId);
-if(startIdx >= 0){ current = startIdx; render(); }
+if(startIdx >= 0){ current = startIdx; mode = channels[startIdx].radio ? "radio" : "tv"; }
+setMode(mode);
 </script>
 </body>
 </html>
