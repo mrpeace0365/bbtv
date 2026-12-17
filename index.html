@@ -36,6 +36,7 @@
   }
   .player-wrap{background:#000;border-radius:12px;overflow:hidden;position:relative;aspect-ratio:16/9;border:1px solid var(--border)}
   video{width:100%;height:100%;display:block;background:#000}
+  #yt{position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:#000}
   .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;background:rgba(0,0,0,.55);text-align:center;padding:20px}
   .overlay.hidden{display:none}
   .spinner{width:44px;height:44px;border:4px solid rgba(255,255,255,.2);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite}
@@ -87,6 +88,7 @@
   <section>
     <div class="player-wrap" id="playerWrap">
       <video id="video" playsinline></video>
+      <iframe id="yt" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
       <div class="badge" id="badge" style="display:none"><span class="live-dot"></span>CANLI</div>
       <div class="overlay" id="overlay">
         <div style="font-size:42px">📺</div>
@@ -124,7 +126,7 @@
   <input id="fName" placeholder="Örn: Kanal 15">
   <label>Şehir</label>
   <input id="fSub" placeholder="Örn: Burdur">
-  <label>Yayın adresi (.m3u8)</label>
+  <label>Yayın adresi (.m3u8 ya da YouTube canlı yayın linki)</label>
   <input id="fUrl" placeholder="https://.../playlist.m3u8">
   <div class="dlg-btns">
     <button id="dlgCancel">Vazgeç</button>
@@ -177,6 +179,7 @@ const DEFAULT_CHANNELS = [
   { id:"n_anews", name:"A News", city:"Haber", url:"https://raw.githubusercontent.com/yaskar661-lgtm/stream/refs/heads/main/filbox/anewshd.m3u8", fixed:true },
   { id:"n_tbmmtv", name:"TBMM TV", city:"Haber", url:"https://meclistv-live.ercdn.net/meclistv/meclistv.m3u8", fixed:true },
   { id:"n_dha", name:"DHA", city:"Haber", url:"https://603c568fccdf5.streamlock.net/live/dhaweb1_C5efC/playlist.m3u8", n247:true, fixed:true },
+  { id:"beinhaber", name:"beIN Sports Haber", city:"Spor", yt:"i7UpPgxfZZ8", fixed:true },
   { id:"n_aspor", name:"A Spor", city:"Spor", url:"https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/aspor/aspor.m3u8", fixed:true },
   { id:"n_trtspor", name:"TRT Spor", city:"Spor", url:"https://tv-trtspor1.medya.trt.com.tr/master.m3u8", fixed:true },
   { id:"n_trtsporyildiz", name:"TRT Spor Yıldız", city:"Spor", url:"https://trt.daioncdn.net/trtspor-yildiz/master.m3u8?app=web&platform=trtspor", fixed:true },
@@ -296,6 +299,7 @@ function render(){
       <div><div class="ch-name"></div><div class="ch-sub"></div></div>`;
     li.querySelector(".ch-name").textContent = c.name;
     li.querySelector(".ch-sub").textContent = subOf(c);
+    if(c.yt){ const t = document.createElement("span"); t.className = "tag"; t.textContent = "YouTube"; li.querySelector(".ch-sub").appendChild(t); }
     if(c.n247){ const t = document.createElement("span"); t.className = "tag"; t.textContent = "7/24 değil"; t.title = "Bu kanal her saat yayın yapmayabilir"; li.querySelector(".ch-sub").appendChild(t); }
     if(!c.fixed){
       const d = document.createElement("button");
@@ -328,7 +332,35 @@ function showOverlay(html, loading){
 }
 function hideOverlay(){ overlay.classList.add("hidden"); }
 
+// ---------- YouTube ----------
+const yt = $("yt");
+let ytActive = false, ytPaused = false;
+function parseYt(u){
+  const m = u.match(/(?:youtube\.com\/(?:watch\?v=|live\/|embed\/)|youtu\.be\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+function ytCmd(func, args=[]){
+  try{ yt.contentWindow.postMessage(JSON.stringify({ event:"command", func, args }), "*"); }catch(e){}
+}
+function ytOff(){
+  if(!ytActive) return;
+  ytActive = false; yt.src = "about:blank"; yt.style.display = "none"; video.style.display = "";
+}
+function playYt(c){
+  if(hls){ hls.destroy(); hls = null; }
+  video.pause(); video.removeAttribute("src"); video.load(); video.style.display = "none";
+  ytActive = true; ytPaused = false;
+  const mute = video.muted ? 1 : 0;
+  yt.src = `https://www.youtube.com/embed/${c.yt}?autoplay=1&mute=${mute}&playsinline=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin === "null" ? "" : location.origin)}`;
+  yt.style.display = "block";
+  yt.onload = () => { ytCmd("setVolume", [Math.round(video.volume * 100)]); };
+  hideOverlay();
+  $("badge").style.display = "flex";
+  $("nowMeta").textContent = subOf(c) + " · YouTube · Yayında";
+}
+
 function stop(){
+  ytOff();
   if(hls){ hls.destroy(); hls = null; }
   video.removeAttribute("src"); video.load();
   $("badge").style.display = "none";
@@ -354,6 +386,8 @@ function play(i){
   showOverlay("<div>Yayına bağlanılıyor...</div>", true);
   $("badge").style.display = "none";
 
+  if(c.yt){ playYt(c); return; }
+  ytOff();
   if(hls){ hls.destroy(); hls = null; }
 
   if(window.Hls && Hls.isSupported()){
@@ -384,9 +418,16 @@ video.addEventListener("waiting", () => { if(current >= 0) showOverlay("<div>Ara
 video.addEventListener("error", () => { if(!hls && current >= 0) showError("Yayın şu anda açılamıyor."); });
 
 // ---------- Kontroller ----------
-$("playBtn").onclick = () => video.paused ? video.play() : video.pause();
-$("muteBtn").onclick = () => { video.muted = !video.muted; updateVol(); };
-$("vol").oninput = e => { video.volume = +e.target.value; video.muted = video.volume === 0; updateVol(); };
+$("playBtn").onclick = () => {
+  if(ytActive){ ytPaused = !ytPaused; ytCmd(ytPaused ? "pauseVideo" : "playVideo"); return; }
+  video.paused ? video.play() : video.pause();
+};
+$("muteBtn").onclick = () => { video.muted = !video.muted; if(ytActive) ytCmd(video.muted ? "mute" : "unMute"); updateVol(); };
+$("vol").oninput = e => {
+  video.volume = +e.target.value; video.muted = video.volume === 0;
+  if(ytActive){ ytCmd("setVolume", [Math.round(video.volume * 100)]); ytCmd(video.muted ? "mute" : "unMute"); }
+  updateVol();
+};
 $("reloadBtn").onclick = () => play(current);
 $("fsBtn").onclick = toggleFs;
 function updateVol(){
@@ -417,8 +458,9 @@ $("dlgCancel").onclick = () => dlg.close();
 $("dlgSave").onclick = () => {
   const name = $("fName").value.trim(), url = $("fUrl").value.trim(), city = $("fSub").value.trim() || "Diğer";
   if(!name || !/^https?:\/\//i.test(url)){ alert("Kanal adı ve geçerli bir yayın adresi girin."); return; }
+  const ytId = parseYt(url);
   const id = "c" + Date.now();
-  custom.push({ id, name, city, url });
+  custom.push(ytId ? { id, name, city, yt: ytId } : { id, name, city, url });
   store.set("tv_custom", custom);
   dlg.close();
   rebuild();
