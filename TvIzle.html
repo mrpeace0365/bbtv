@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TV İzle</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#171b22; --panel2:#1f2530; --text:#e8ecf2; --muted:#8a93a3;
+    --accent:#e53935; --accent2:#ff6f60; --border:#2a313d; --ok:#2ecc71;
+  }
+  [data-theme="light"]{
+    --bg:#f2f4f7; --panel:#ffffff; --panel2:#eef1f5; --text:#1b1f27; --muted:#5f6876;
+    --accent:#d32f2f; --accent2:#ef5350; --border:#d9dee6; --ok:#1e9e55;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex;flex-direction:column;transition:background .2s,color .2s}
+  header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--border)}
+  .logo{font-weight:800;font-size:20px;letter-spacing:.5px}
+  .logo span{color:var(--accent)}
+  .clock{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+  button{font:inherit;cursor:pointer;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:8px;padding:7px 12px}
+  button:hover{border-color:var(--accent)}
+  .primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  /* Masaüstü: sayfa kaymaz, sadece kanal listesi kendi içinde kayar */
+  body{height:100vh;height:100dvh;overflow:hidden}
+  main{flex:1;display:grid;grid-template-columns:1fr 300px;grid-template-rows:minmax(0,1fr);gap:16px;padding:16px 20px;min-height:0;overflow:hidden}
+  main > section{min-height:0;overflow:auto}
+  aside{min-height:0}
+  /* Mobil/dar ekran: liste alta iner, oynatıcı üstte yapışık kalır */
+  @media (max-width:850px){
+    body{height:auto;overflow:auto}
+    main{grid-template-columns:1fr;grid-template-rows:auto;overflow:visible}
+    main > section{position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:10px;overflow:visible}
+  }
+  .player-wrap{background:#000;border-radius:12px;overflow:hidden;position:relative;aspect-ratio:16/9;border:1px solid var(--border)}
+  video{width:100%;height:100%;display:block;background:#000}
+  .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;background:rgba(0,0,0,.55);text-align:center;padding:20px}
+  .overlay.hidden{display:none}
+  .spinner{width:44px;height:44px;border:4px solid rgba(255,255,255,.2);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .badge{position:absolute;top:12px;left:12px;background:rgba(0,0,0,.6);color:#fff;padding:5px 10px;border-radius:6px;font-size:13px;display:flex;align-items:center;gap:6px}
+  .live-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
+  @keyframes blink{50%{opacity:.25}}
+  .now{margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .now h2{font-size:18px}
+  .now .meta{color:var(--muted);font-size:13px}
+  .controls{margin-left:auto;display:flex;gap:8px;align-items:center}
+  input[type=range]{accent-color:var(--accent);width:110px}
+  aside{background:var(--panel);border:1px solid var(--border);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
+  aside h3{padding:12px 14px;font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;border-bottom:1px solid var(--border);display:flex;align-items:center}
+  aside h3 button{margin-left:auto;padding:4px 10px;font-size:13px;text-transform:none;letter-spacing:0}
+  .search{margin:10px 12px 4px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font:inherit}
+  ul{list-style:none;overflow:auto;flex:1;padding:6px}
+  li{display:flex;align-items:center;gap:10px;padding:10px;border-radius:8px;cursor:pointer}
+  li:hover{background:var(--panel2)}
+  li.active{background:var(--panel2);outline:2px solid var(--accent)}
+  .num{width:34px;height:34px;border-radius:8px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0}
+  .ch-name{font-weight:600}
+  .ch-sub{font-size:12px;color:var(--muted)}
+  .group{padding:10px 10px 4px;font-size:12px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:1px}
+  .tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;background:var(--panel2);border:1px solid var(--border);font-size:10px;color:var(--muted)}
+  .filters{display:flex;gap:8px;margin:10px 12px 4px}
+  .filters .search{margin:0;flex:1;min-width:0}
+  .filters select{padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font:inherit;max-width:130px}
+  .count{font-size:12px;color:var(--muted);margin:2px 14px 0}
+  .del{margin-left:auto;padding:2px 8px;font-size:12px;opacity:.6}
+  .del:hover{opacity:1}
+  dialog{margin:auto;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text);padding:20px;width:min(420px,92vw)}
+  dialog::backdrop{background:rgba(0,0,0,.6)}
+  dialog h3{margin-bottom:12px}
+  dialog label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  dialog input{width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font:inherit}
+  .dlg-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+  footer{padding:8px 20px;color:var(--muted);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">📺 TV <span>İzle</span></div>
+  <div class="clock" id="clock"></div>
+  <button id="themeBtn" title="Tema değiştir">☀️</button>
+</header>
+
+<main>
+  <section>
+    <div class="player-wrap" id="playerWrap">
+      <video id="video" playsinline></video>
+      <div class="badge" id="badge" style="display:none"><span class="live-dot"></span>CANLI</div>
+      <div class="overlay" id="overlay">
+        <div style="font-size:42px">📺</div>
+        <div>İzlemek için listeden bir kanal seçin</div>
+      </div>
+    </div>
+    <div class="now">
+      <div>
+        <h2 id="nowName">Kanal seçilmedi</h2>
+        <div class="meta" id="nowMeta">—</div>
+      </div>
+      <div class="controls">
+        <button id="playBtn" title="Oynat / Duraklat">⏯</button>
+        <button id="muteBtn" title="Sesi kapat / aç">🔊</button>
+        <input type="range" id="vol" min="0" max="1" step="0.05" value="1" title="Ses">
+        <button id="reloadBtn" title="Yayını yenile">⟳</button>
+        <button id="fsBtn" title="Tam ekran">⛶</button>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <h3>Kanallar <button id="addBtn">+ Ekle</button></h3>
+    <div class="filters"><input class="search" id="search" placeholder="Kanal ara..."><select id="cityFilter"><option value="">Tümü</option></select></div>
+    <div class="count" id="count"></div>
+    <ul id="list"></ul>
+  </aside>
+</main>
+
+<footer>Kısayollar: ↑/↓ kanal değiştir · F tam ekran · M ses · Boşluk oynat/duraklat</footer>
+
+<dialog id="dlg">
+  <h3>Yeni Kanal Ekle</h3>
+  <label>Kanal adı</label>
+  <input id="fName" placeholder="Örn: Kanal 15">
+  <label>Şehir</label>
+  <input id="fSub" placeholder="Örn: Burdur">
+  <label>Yayın adresi (.m3u8)</label>
+  <input id="fUrl" placeholder="https://.../playlist.m3u8">
+  <div class="dlg-btns">
+    <button id="dlgCancel">Vazgeç</button>
+    <button class="primary" id="dlgSave">Kaydet</button>
+  </div>
+</dialog>
+
+<script>
+// ---------- Kanal listesi ----------
+const DEFAULT_CHANNELS = [
+  // ---- Ulusal kanallar ----
+  { id:"n_atv", name:"ATV", city:"Ulusal", url:"https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/atv/atv_1080p.m3u8", fixed:true },
+  { id:"n_kanald", name:"Kanal D", city:"Ulusal", url:"https://demiroren.daioncdn.net/kanald/kanald.m3u8?app=kanald_web&ce=3", fixed:true },
+  { id:"n_startv", name:"Star TV", city:"Ulusal", url:"https://dogus.daioncdn.net/startv/startv_720p.m3u8?app=a20ac41e-bdc3-4aa1-934d-26b484480ac9&ce=3&sid=8l4w3lst4co5", fixed:true },
+  { id:"n_showtv", name:"Show TV", city:"Ulusal", url:"https://rmtftbjlne.turknet.ercdn.net/bpeytmnqyp/showtv/showtv_1080p.m3u8", fixed:true },
+  { id:"n_now", name:"NOW", city:"Ulusal", url:"https://uycyyuuzyh.turknet.ercdn.net/nphindgytw/nowtv/nowtv_720p.m3u8", fixed:true },
+  { id:"n_tv8", name:"TV8", city:"Ulusal", url:"https://tv8.daioncdn.net/tv8/tv8.m3u8?app=7ddc255a-ef47-4e81-ab14-c0e5f2949788&ce=3", fixed:true },
+  { id:"n_kanal7", name:"Kanal 7", city:"Ulusal", url:"https://kanal7-live.daioncdn.net/kanal7/kanal7.m3u8", n247:true, fixed:true },
+  { id:"n_trt1", name:"TRT 1", city:"Ulusal", url:"https://tv-trt1.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_trt2", name:"TRT 2", city:"Ulusal", url:"https://tv-trt2.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_beyaztv", name:"Beyaz TV", city:"Ulusal", url:"https://beyaztv-live.daioncdn.net/beyaztv/beyaztv.m3u8", fixed:true },
+  { id:"n_360", name:"360", city:"Ulusal", url:"https://360tv-live.lg.mncdn.com/tv360_turkmedya/live.m3u8", fixed:true },
+  { id:"n_tv4", name:"TV 4", city:"Ulusal", url:"https://tv4-live.lg.mncdn.com/tv4_turkmedya/live.m3u8", fixed:true },
+  { id:"n_a2tv", name:"A2", city:"Ulusal", url:"https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/a2tv/a2tv.m3u8", fixed:true },
+  { id:"n_showturk", name:"Show Türk", city:"Ulusal", url:"https://rmtftbjlne.turknet.ercdn.net/bpeytmnqyp/showturk/showturk.m3u8", fixed:true },
+  { id:"n_eurostar", name:"EuroStar", city:"Ulusal", url:"https://parsa-tv.ya267961.workers.dev/Euro-Star", fixed:true },
+  { id:"n_eurod", name:"Euro D", city:"Ulusal", url:"https://live.duhnet.tv/S2/HLS_LIVE/eurodnp/playlist.m3u8", fixed:true },
+  { id:"n_kanal7avrupa", name:"Kanal 7 Avrupa", city:"Ulusal", url:"https://livetv.radyotvonline.net/kanal7live/kanal7avr/playlist.m3u8", n247:true, fixed:true },
+  { id:"n_kanalddrama", name:"Kanal D Drama", city:"Ulusal", url:"https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01602-themahqfrance-vivekanald-samsungspain/playlist.m3u8", fixed:true },
+  { id:"n_dmax", name:"DMAX", city:"Ulusal", url:"https://raw.githubusercontent.com/yaskar661-lgtm/stream/refs/heads/main/filbox/dmaxhd.m3u8", fixed:true },
+  { id:"n_cine1", name:"Cine 1", city:"Ulusal", url:"https://canliyayin.cine1.com.tr/memfs/cbaef080-a742-4644-9e9e-2b9f6a5103c3.m3u8", fixed:true },
+  { id:"n_trtgenc", name:"TRT Genç", city:"Ulusal", url:"https://tv-trtgenc.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_ahaber", name:"A Haber", city:"Haber", url:"https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/ahaber/ahaber.m3u8", fixed:true },
+  { id:"n_ntv", name:"NTV", city:"Haber", url:"https://dogus.daioncdn.net/ntv/ntv.m3u8?app=ntv_web", fixed:true },
+  { id:"n_haberturktv", name:"Habertürk", city:"Haber", url:"https://tv.ensonhaber.com/haberturk/haberturk.m3u8", n247:true, fixed:true },
+  { id:"n_haberglobal", name:"Haber Global", city:"Haber", url:"https://tv.ensonhaber.com/haberglobal/haberglobal.m3u8", n247:true, fixed:true },
+  { id:"n_halktv", name:"Halk TV", city:"Haber", url:"https://halktv-live.daioncdn.net/halktv/halktv.m3u8", fixed:true },
+  { id:"n_sozcutv", name:"Sözcü TV", city:"Haber", url:"https://raw.githubusercontent.com/yaskar661-lgtm/stream/refs/heads/main/filbox/szchd.m3u8", fixed:true },
+  { id:"n_tgrthaber", name:"TGRT Haber", city:"Haber", url:"https://canli.tgrthaber.com/tgrt.m3u8", fixed:true },
+  { id:"n_trthaber", name:"TRT Haber", city:"Haber", url:"https://tv-trthaber.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_24tv", name:"24 TV", city:"Haber", url:"https://tv.ensonhaber.com/tv24/tv24.m3u8", n247:true, fixed:true },
+  { id:"n_tele1", name:"Tele 1", city:"Haber", url:"https://tele1-live.ercdn.net/tele1/tele1.m3u8", fixed:true },
+  { id:"n_flashhabertv", name:"Flash Haber", city:"Haber", url:"https://b01c02nl.mediatriple.net/videoonlylive/mtyycglqauzjhlive/broadcast_67c053c48829f.smil/playlist.m3u8", fixed:true },
+  { id:"n_turkhabertv", name:"TürkHaber", city:"Haber", url:"https://edge.taksimbilisim.com/turkhaber/bant1/playlist.m3u8", fixed:true },
+  { id:"n_bloomberght", name:"Bloomberg HT", city:"Haber", url:"https://tv.ensonhaber.com/bloomberght/bloomberght.m3u8", n247:true, fixed:true },
+  { id:"n_apara", name:"A Para", city:"Haber", url:"https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/apara/apara.m3u8", fixed:true },
+  { id:"n_ekoturk", name:"Ekotürk", city:"Haber", url:"https://cdn.ekoturk.net/hls/master.m3u8", fixed:true },
+  { id:"n_cnbce", name:"CNBC-e", city:"Haber", url:"https://hnpsechtsc.turknet.ercdn.net/xpnvudnlsv/cnbc-e/cnbc-e.m3u8", fixed:true },
+  { id:"n_trtworld", name:"TRT World", city:"Haber", url:"https://mumbai-edge.smartplaytv.in/TRTWorld/index.m3u8", fixed:true },
+  { id:"n_anews", name:"A News", city:"Haber", url:"https://raw.githubusercontent.com/yaskar661-lgtm/stream/refs/heads/main/filbox/anewshd.m3u8", fixed:true },
+  { id:"n_tbmmtv", name:"TBMM TV", city:"Haber", url:"https://meclistv-live.ercdn.net/meclistv/meclistv.m3u8", fixed:true },
+  { id:"n_dha", name:"DHA", city:"Haber", url:"https://603c568fccdf5.streamlock.net/live/dhaweb1_C5efC/playlist.m3u8", n247:true, fixed:true },
+  { id:"n_aspor", name:"A Spor", city:"Spor", url:"https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/aspor/aspor.m3u8", fixed:true },
+  { id:"n_trtspor", name:"TRT Spor", city:"Spor", url:"https://tv-trtspor1.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_trtsporyildiz", name:"TRT Spor Yıldız", city:"Spor", url:"https://trt.daioncdn.net/trtspor-yildiz/master.m3u8?app=web&platform=trtspor", fixed:true },
+  { id:"n_htsportv", name:"HT Spor", city:"Spor", url:"https://ciner.daioncdn.net/ht-spor/ht-spor.m3u8?app=web", fixed:true },
+  { id:"n_tjktv", name:"TJK TV", city:"Spor", url:"https://tjktv-live.tjk.org/tjktv.m3u8", fixed:true },
+  { id:"n_tjktv2", name:"TJK TV 2", city:"Spor", url:"https://tjktv-live.tjk.org/tjktv2/tjktv2.m3u8", n247:true, fixed:true },
+  { id:"n_tivibuspor", name:"Tivibu Spor", city:"Spor", url:"https://raw.githubusercontent.com/yaskar661-lgtm/stream/refs/heads/main/filbox/tivibusporhd.m3u8", fixed:true },
+  { id:"n_trtcocuk", name:"TRT Çocuk", city:"Çocuk", url:"https://tv-trtcocuk.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_minikacocuk", name:"Minika Çocuk", city:"Çocuk", url:"https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/minikago_cocuk/minikago_cocuk.m3u8", fixed:true },
+  { id:"n_minikago", name:"Minika Go", city:"Çocuk", url:"https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/minikago/minikago.m3u8", fixed:true },
+  { id:"n_trtdiyanetcocuk", name:"TRT Diyanet Çocuk", city:"Çocuk", url:"https://tv-trtdiyanetcocuk.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_disneyjr", name:"Disney Jr.", city:"Çocuk", url:"https://saran-live.ercdn.net/disneyjunior/index.m3u8", fixed:true },
+  { id:"n_trtmuzik", name:"TRT Müzik", city:"Müzik", url:"https://tv-trtmuzik.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_kralpoptv", name:"Kral Pop", city:"Müzik", url:"https://dogus.daioncdn.net/kralpoptv/kralpoptv.m3u8?app=kralpoptv_web", fixed:true },
+  { id:"n_powerturktv", name:"Power Türk", city:"Müzik", url:"https://livetv.powerapp.com.tr/powerturkTV/powerturkhd.smil/playlist.m3u8", n247:true, fixed:true },
+  { id:"n_powertv", name:"Power TV", city:"Müzik", url:"https://livetv.powerapp.com.tr/powerTV/powerhd.smil/playlist.m3u8", fixed:true },
+  { id:"n_number1tv", name:"Number 1", city:"Müzik", url:"https://b01c02nl.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/broadcast_5c9e17cd59e8b.smil/playlist.m3u8", fixed:true },
+  { id:"n_dreamturk", name:"Dream Türk", city:"Müzik", url:"https://live.duhnet.tv/S2/HLS_LIVE/dreamturknp/playlist.m3u8", fixed:true },
+  { id:"n_trtbelgesel", name:"TRT Belgesel", city:"Belgesel & Kültür", url:"https://tv-trtbelgesel.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_trtturk", name:"TRT Türk", city:"Belgesel & Kültür", url:"https://r.eu.cdn-redge.media/livehls/oeu/mt/live/trt_turk/live.livx/playlist.m3u8", fixed:true },
+  { id:"n_trtavaz", name:"TRT Avaz", city:"Belgesel & Kültür", url:"https://tv-trtavaz.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_trtkurdi", name:"TRT Kurdî", city:"Belgesel & Kültür", url:"https://tv-trtkurdi.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_trtarabi", name:"TRT Arabi", city:"Belgesel & Kültür", url:"https://tv-trtarabi.medya.trt.com.tr/master.m3u8", n247:true, fixed:true },
+  { id:"n_trteba", name:"TRT EBA", city:"Belgesel & Kültür", url:"https://tv-e-okul01.medya.trt.com.tr/master.m3u8", fixed:true },
+  { id:"n_diyanettv", name:"Diyanet TV", city:"Belgesel & Kültür", url:"https://eustr73.mediatriple.net/videoonlylive/mtikoimxnztxlive/broadcast_5e3bf95a47e07.smil/playlist.m3u8", fixed:true },
+  { id:"n_ciftcitv", name:"Çiftçi TV", city:"Belgesel & Kültür", url:"https://live.artidijitalmedya.com/artidijital_ciftcitv/ciftcitv/playlist.m3u8", n247:true, fixed:true },
+  { id:"n_agrotv", name:"Agro TV", city:"Belgesel & Kültür", url:"https://agro.fatihdemirsoy.com:8181/memfs/master.m3u8", fixed:true },
+  // ---- Yerel kanallar ----
+  { id:"kanal32", name:"Kanal 32", city:"Isparta", url:"https://edge.taksimbilisim.com/kanal32/bant1/playlist.m3u8", n247:true, fixed:true },
+  { id:"kanal15", name:"Kanal 15", city:"Burdur", url:"https://live.artidijitalmedya.com/artidijital_kanal15/kanal15/playlist.m3u8", n247:true, fixed:true },
+  { id:"astv", name:"AS TV", city:"Bursa", url:"https://live.artidijitalmedya.com/artidijital_astv/astv/playlist.m3u8", fixed:true },
+  { id:"aksutv", name:"Aksu TV", city:"Kahramanmaraş", url:"https://live.artidijitalmedya.com/artidijital_aksutv/aksutv/playlist.m3u8", fixed:true },
+  { id:"atvalanya", name:"ATV Alanya", city:"Antalya", url:"https://cdn-alanyatv.yayin.com.tr/alanyatv/alanyatv/playlist.m3u8", fixed:true },
+  { id:"bikanal", name:"Bi Kanal", city:"Bursa", url:"https://bikanal-live.ercdn.net/bikanal/bikanal.m3u8", fixed:true },
+  { id:"caytv", name:"Çay TV", city:"Rize", url:"https://edge.taksimbilisim.com/caytv/bant1/playlist.m3u8", fixed:true },
+  { id:"denizpostasitv", name:"Deniz Postası TV", city:"Kocaeli", url:"https://live.artidijitalmedya.com/artidijital_denizpostasi/denizpostasi/playlist.m3u8", n247:true, fixed:true },
+  { id:"edessatv", name:"Edessa TV", city:"Şanlıurfa", url:"https://canli.edessatv.com/hls/stream.m3u8", fixed:true },
+  { id:"estv", name:"ES TV", city:"Eskişehir", url:"https://live.artidijitalmedya.com/artidijital_estv/estv/playlist.m3u8", fixed:true },
+  { id:"etvkayseri", name:"ETV", city:"Kayseri", url:"https://live.artidijitalmedya.com/artidijital_etv/etv/playlist.m3u8", fixed:true },
+  { id:"etvmanisa", name:"ETV Manisa", city:"Manisa", url:"https://edge.taksimbilisim.com/manisaetv/bant1/playlist.m3u8", n247:true, fixed:true },
+  { id:"haber61tv", name:"Haber61 TV", city:"Trabzon", url:"https://cdn-haber61tv.yayin.com.tr/haber61tv/smil:haber61tv.smil/index.m3u8", n247:true, fixed:true },
+  { id:"hunattv", name:"Hunat TV", city:"Kayseri", url:"https://live.artidijitalmedya.com/artidijital_hunattv/hunattv/playlist.m3u8", fixed:true },
+  { id:"iceltv", name:"İçel TV", city:"Mersin", url:"https://edge.taksimbilisim.com/iceltv/bant1/playlist.m3u8", n247:true, fixed:true },
+  { id:"kanal23", name:"Kanal 23", city:"Elazığ", url:"https://cdn-kanal23.yayin.com.tr/kanal23/index.m3u8", fixed:true },
+  { id:"kanal26", name:"Kanal 26", city:"Eskişehir", url:"https://live.artidijitalmedya.com/artidijital_kanal26/kanal26/playlist.m3u8", n247:true, fixed:true },
+  { id:"kanal58", name:"Kanal 58", city:"Sivas", url:"https://live.artidijitalmedya.com/artidijital_kanal58/kanal58/playlist.m3u8", n247:true, fixed:true },
+  { id:"kanalfirat", name:"Kanal Fırat", city:"Elazığ", url:"https://live.artidijitalmedya.com/artidijital_kanalfirat/kanalfirat/playlist.m3u8", n247:true, fixed:true },
+  { id:"kanalv", name:"Kanal V", city:"Antalya", url:"https://live.artidijitalmedya.com/artidijital_kanalv/kanalv/playlist.m3u8", n247:true, fixed:true },
+  { id:"kaytv", name:"Kay TV", city:"Kayseri", url:"https://live.artidijitalmedya.com/artidijital_kaytv/kaytv/playlist.m3u8", fixed:true },
+  { id:"kocaelitv", name:"Kocaeli TV", city:"Kocaeli", url:"https://edge.taksimbilisim.com/kocaelitv/bant1/playlist.m3u8", fixed:true },
+  { id:"konyaolaytv", name:"Konya Olay TV", city:"Konya", url:"https://live.artidijitalmedya.com/artidijital_konyaolaytv/konyaolaytv/playlist.m3u8", fixed:true },
+  { id:"linetv", name:"Line TV", city:"Bursa", url:"https://edge.taksimbilisim.com/linetv/bant1/playlist.m3u8", n247:true, fixed:true },
+  { id:"mavikaradeniztv", name:"Mavi Karadeniz", city:"Karadeniz", url:"https://live.artidijitalmedya.com/artidijital_mavikaradeniz/mavikaradeniz/playlist.m3u8", n247:true, fixed:true },
+  { id:"mercantv", name:"Mercan TV", city:"Adıyaman", url:"https://live.artidijitalmedya.com/artidijital_mercantv/mercantv/playlist.m3u8", n247:true, fixed:true },
+  { id:"olayturktv", name:"Olay Türk TV", city:"Kayseri", url:"https://live.artidijitalmedya.com/artidijital_olayturk/olayturk/playlist.m3u8", fixed:true },
+  { id:"tivi6", name:"Tivi 6", city:"Ankara", url:"https://live.artidijitalmedya.com/artidijital_tivi6/tivi6/playlist.m3u8", fixed:true },
+  { id:"tv41", name:"TV 41", city:"Kocaeli", url:"https://live.artidijitalmedya.com/artidijital_tv41/tv41/playlist.m3u8", n247:true, fixed:true },
+  { id:"tv52", name:"TV 52", city:"Ordu", url:"https://edge.taksimbilisim.com/tv52/bant1/playlist.m3u8", n247:true, fixed:true },
+  { id:"tv264", name:"TV 264", city:"Sakarya", url:"https://b01c02nl.mediatriple.net/videoonlylive/mtdxkkitgbrckilive/broadcast_5ee244263fd6d.smil/playlist.m3u8", fixed:true },
+  { id:"urfanatiktv", name:"Urfa Natik TV", city:"Şanlıurfa", url:"https://live.artidijitalmedya.com/artidijital_urfanatiktv/urfanatiktv/playlist.m3u8", fixed:true },
+  { id:"van65tv", name:"Van 65 TV", city:"Van", url:"https://live.artidijitalmedya.com/artidijital_van65/van65/playlist.m3u8", fixed:true },
+  { id:"tv42", name:"TV 42", city:"Konya", url:"https://canliyayin.tv42.com.tr/memfs/0c8c4bc7-550a-4239-8e3d-6f4d768391bb.m3u8", fixed:true },
+  { id:"trabzonbuyuksehirbelediyesitv", name:"Trabzon BB TV", city:"Trabzon", url:"https://tv191.radyotelekom.com.tr:3612/stream/play.m3u8", fixed:true },
+  { id:"obbtv", name:"OBB TV", city:"Ordu", url:"https://api-tv33.yayin.com.tr/ordubeltv/video.m3u8", fixed:true }
+];
+
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+
+let custom = store.get("tv_custom", []);
+let channels = [];
+let current = -1;
+let hls = null;
+
+const $ = id => document.getElementById(id);
+const video = $("video"), overlay = $("overlay"), list = $("list");
+
+const NATIONAL_GROUPS = ["Ulusal","Haber","Spor","Çocuk","Müzik","Belgesel & Kültür"];
+const cityOf = c => c.city || c.sub || "Diğer";
+const subOf = c => cityOf(c) + (c.custom ? " · Eklenen" : "");
+function rebuild(){
+  const all = [...DEFAULT_CHANNELS, ...custom.map(c => ({...c, custom:true}))];
+  const rank = c => { const i = NATIONAL_GROUPS.indexOf(cityOf(c)); return i < 0 ? 99 : i; };
+  // Ulusal gruplar kendi sırasında (listedeki sırayla), yerel kanallar şehre göre alfabetik
+  all.sort((a,b) => rank(a) - rank(b) || (rank(a) < 99 ? 0 : cityOf(a).localeCompare(cityOf(b),"tr") || a.name.localeCompare(b.name,"tr")));
+  channels = all;
+  const sel = $("cityFilter"), cur = sel.value;
+  const cities = [...new Set(channels.map(cityOf))];
+  const opt = c => `<option>${c.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</option>`;
+  const nat = cities.filter(c => NATIONAL_GROUPS.includes(c)), loc = cities.filter(c => !NATIONAL_GROUPS.includes(c));
+  sel.innerHTML = '<option value="">Tümü</option>'
+    + `<optgroup label="Ulusal">${nat.map(opt).join("")}</optgroup>`
+    + `<optgroup label="Yerel (şehirler)">${loc.map(opt).join("")}</optgroup>`;
+  sel.value = cities.includes(cur) ? cur : "";
+  render();
+}
+
+function render(){
+  const q = $("search").value.trim().toLocaleLowerCase("tr");
+  const cf = $("cityFilter").value;
+  list.innerHTML = "";
+  let lastCity = null, shown = 0;
+  channels.forEach((c, i) => {
+    if(cf && cityOf(c) !== cf) return;
+    if(q && !(c.name + " " + cityOf(c)).toLocaleLowerCase("tr").includes(q)) return;
+    if(cityOf(c) !== lastCity){
+      lastCity = cityOf(c);
+      const g = document.createElement("div"); g.className = "group"; g.textContent = lastCity;
+      list.appendChild(g);
+    }
+    shown++;
+    const li = document.createElement("li");
+    if(i === current) li.className = "active";
+    li.innerHTML = `<div class="num">${i+1}</div>
+      <div><div class="ch-name"></div><div class="ch-sub"></div></div>`;
+    li.querySelector(".ch-name").textContent = c.name;
+    li.querySelector(".ch-sub").textContent = subOf(c);
+    if(c.n247){ const t = document.createElement("span"); t.className = "tag"; t.textContent = "7/24 değil"; t.title = "Bu kanal her saat yayın yapmayabilir"; li.querySelector(".ch-sub").appendChild(t); }
+    if(!c.fixed){
+      const d = document.createElement("button");
+      d.className = "del"; d.textContent = "✕"; d.title = "Kanalı sil";
+      d.onclick = e => { e.stopPropagation(); removeChannel(c.id); };
+      li.appendChild(d);
+    }
+    li.onclick = () => play(i);
+    list.appendChild(li);
+  });
+  $("count").textContent = shown + " / " + channels.length + " kanal";
+  list.querySelector("li.active")?.scrollIntoView({block:"nearest"});
+}
+
+function removeChannel(id){
+  if(!confirm("Bu kanal silinsin mi?")) return;
+  const playingId = channels[current]?.id;
+  custom = custom.filter(c => c.id !== id);
+  store.set("tv_custom", custom);
+  rebuild();
+  current = channels.findIndex(c => c.id === playingId);
+  if(current === -1){ stop(); }
+  render();
+}
+
+// ---------- Oynatıcı ----------
+function showOverlay(html, loading){
+  overlay.innerHTML = (loading ? '<div class="spinner"></div>' : '') + html;
+  overlay.classList.remove("hidden");
+}
+function hideOverlay(){ overlay.classList.add("hidden"); }
+
+function stop(){
+  if(hls){ hls.destroy(); hls = null; }
+  video.removeAttribute("src"); video.load();
+  $("badge").style.display = "none";
+  $("nowName").textContent = "Kanal seçilmedi"; $("nowMeta").textContent = "—";
+  showOverlay('<div style="font-size:42px">📺</div><div>İzlemek için listeden bir kanal seçin</div>');
+}
+
+function showError(msg){
+  $("badge").style.display = "none";
+  showOverlay(`<div style="font-size:36px">⚠️</div><div>${msg}</div>
+    <div style="font-size:13px;opacity:.8">Yerel kanallar 7/24 yayın yapmayabilir.</div>
+    <button class="primary" onclick="play(current)">Tekrar dene</button>`);
+}
+
+function play(i){
+  if(i < 0 || i >= channels.length) return;
+  current = i;
+  const c = channels[i];
+  store.set("tv_last", c.id);
+  $("nowName").textContent = c.name;
+  $("nowMeta").textContent = subOf(c) + " · Bağlanıyor...";
+  render();
+  showOverlay("<div>Yayına bağlanılıyor...</div>", true);
+  $("badge").style.display = "none";
+
+  if(hls){ hls.destroy(); hls = null; }
+
+  if(window.Hls && Hls.isSupported()){
+    hls = new Hls({ liveSyncDurationCount:3, manifestLoadingMaxRetry:3, levelLoadingMaxRetry:3 });
+    hls.loadSource(c.url);
+    hls.attachMedia(video);
+    hls.on(Hls.Events.MANIFEST_PARSED, () => { video.play().catch(()=>{ showOverlay('<button class="primary" onclick="video.play();">▶ Oynat</button>'); }); });
+    hls.on(Hls.Events.ERROR, (e, data) => {
+      if(!data.fatal) return;
+      if(data.type === Hls.ErrorTypes.MEDIA_ERROR){ hls.recoverMediaError(); return; }
+      showError("Yayın şu anda açılamıyor.");
+    });
+  } else if(video.canPlayType("application/vnd.apple.mpegurl")){
+    video.src = c.url;
+    video.play().catch(()=>{});
+  } else {
+    showError("Tarayıcınız HLS yayınını desteklemiyor.");
+  }
+}
+
+video.addEventListener("playing", () => {
+  hideOverlay();
+  $("badge").style.display = "flex";
+  const c = channels[current];
+  if(c) $("nowMeta").textContent = subOf(c) + " · Yayında";
+});
+video.addEventListener("waiting", () => { if(current >= 0) showOverlay("<div>Arabelleğe alınıyor...</div>", true); });
+video.addEventListener("error", () => { if(!hls && current >= 0) showError("Yayın şu anda açılamıyor."); });
+
+// ---------- Kontroller ----------
+$("playBtn").onclick = () => video.paused ? video.play() : video.pause();
+$("muteBtn").onclick = () => { video.muted = !video.muted; updateVol(); };
+$("vol").oninput = e => { video.volume = +e.target.value; video.muted = video.volume === 0; updateVol(); };
+$("reloadBtn").onclick = () => play(current);
+$("fsBtn").onclick = toggleFs;
+function updateVol(){
+  $("muteBtn").textContent = video.muted || video.volume === 0 ? "🔇" : "🔊";
+  store.set("tv_vol", { v: video.volume, m: video.muted });
+}
+function toggleFs(){
+  const el = $("playerWrap");
+  if(document.fullscreenElement) document.exitFullscreen();
+  else if(el.requestFullscreen) el.requestFullscreen();
+  else if(video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+}
+$("playerWrap").ondblclick = toggleFs;
+
+document.addEventListener("keydown", e => {
+  if(e.target.tagName === "INPUT" || $("dlg").open) return;
+  if(e.key === "ArrowDown"){ e.preventDefault(); play((current + 1) % channels.length); }
+  else if(e.key === "ArrowUp"){ e.preventDefault(); play((current - 1 + channels.length) % channels.length); }
+  else if(e.key.toLowerCase() === "f") toggleFs();
+  else if(e.key.toLowerCase() === "m") $("muteBtn").click();
+  else if(e.key === " "){ e.preventDefault(); $("playBtn").click(); }
+});
+
+// ---------- Kanal ekleme ----------
+const dlg = $("dlg");
+$("addBtn").onclick = () => { $("fName").value = $("fSub").value = $("fUrl").value = ""; dlg.showModal(); };
+$("dlgCancel").onclick = () => dlg.close();
+$("dlgSave").onclick = () => {
+  const name = $("fName").value.trim(), url = $("fUrl").value.trim(), city = $("fSub").value.trim() || "Diğer";
+  if(!name || !/^https?:\/\//i.test(url)){ alert("Kanal adı ve geçerli bir yayın adresi girin."); return; }
+  const id = "c" + Date.now();
+  custom.push({ id, name, city, url });
+  store.set("tv_custom", custom);
+  dlg.close();
+  rebuild();
+  play(channels.findIndex(c => c.id === id));
+};
+$("search").oninput = render;
+$("cityFilter").onchange = render;
+
+// ---------- Tema & saat ----------
+function setTheme(t){
+  document.documentElement.dataset.theme = t;
+  $("themeBtn").textContent = t === "dark" ? "☀️" : "🌙";
+  store.set("tv_theme", t);
+}
+$("themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+setTheme(store.get("tv_theme", "dark"));
+
+function tick(){ $("clock").textContent = new Date().toLocaleString("tr-TR", { weekday:"long", hour:"2-digit", minute:"2-digit" }); }
+tick(); setInterval(tick, 10000);
+
+// ---------- Başlat ----------
+const sv = store.get("tv_vol", null);
+if(sv){ video.volume = sv.v; video.muted = sv.m; $("vol").value = sv.v; updateVol(); }
+rebuild();
+const lastId = store.get("tv_last", null);
+const startIdx = channels.findIndex(c => c.id === lastId);
+if(startIdx >= 0){ current = startIdx; render(); }
+</script>
+</body>
+</html>
